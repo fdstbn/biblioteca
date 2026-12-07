@@ -607,18 +607,28 @@ footer{
       <div class="field">
         <label for="qOrden">Ordenar por</label>
         <select id="qOrden">
-          <option value="relevancia">Relevancia</option>
-          <option value="anadido-desc">Añadidos recientemente</option>
-          <option value="titulo-asc">Título (A–Z)</option>
-          <option value="titulo-desc">Título (Z–A)</option>
-          <option value="autor-asc">Autor (A–Z)</option>
-          <option value="autor-desc">Autor (Z–A)</option>
-          <option value="editorial-asc">Editorial (A–Z)</option>
-          <option value="editorial-desc">Editorial (Z–A)</option>
-          <option value="anio-desc">Año (más reciente)</option>
-          <option value="anio-asc">Año (más antiguo)</option>
-          <option value="valoracion-desc">Valoración (mayor)</option>
-          <option value="plan-desc">Plan de lectura (mayor prioridad)</option>
+          <option value="relevancia">Relevancia (orden del archivo)</option>
+          <option value="id">ID / añadido recientemente</option>
+          <option value="titulo">Título</option>
+          <option value="autor">Autor</option>
+          <option value="editorial">Editorial</option>
+          <option value="serie">Serie</option>
+          <option value="genero">Género</option>
+          <option value="pais">País de origen</option>
+          <option value="idioma">Idioma</option>
+          <option value="anio">Año de copyright</option>
+          <option value="escritura">Año de escritura</option>
+          <option value="lectura">Año de lectura</option>
+          <option value="valoracion">Valoración</option>
+          <option value="plan">Plan de lectura</option>
+          <option value="estado">Estado (leído / pendiente)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="qDir">Dirección</label>
+        <select id="qDir">
+          <option value="desc">Descendente (Z–A, mayor, más reciente)</option>
+          <option value="asc">Ascendente (A–Z, menor, más antiguo)</option>
         </select>
       </div>
     </div>
@@ -957,6 +967,7 @@ const qPalabrasClave = document.getElementById('qPalabrasClave');
 const qEstado = document.getElementById('qEstado');
 const qPlan = document.getElementById('qPlan');
 const qOrden = document.getElementById('qOrden');
+const qDir = document.getElementById('qDir');
 const resultsEl = document.getElementById('results');
 const resultCountEl = document.getElementById('resultCount');
 const loadMoreBtn = document.getElementById('loadMore');
@@ -1044,23 +1055,43 @@ function cardHTML(r){
     </div>`;
 }
 
+const SORT_FIELDS = {
+  id:        {get:r=>r.i,              num:true},
+  titulo:    {get:r=>r.t,              num:false},
+  autor:     {get:r=>r.a,              num:false},
+  editorial: {get:r=>r.e,              num:false},
+  serie:     {get:r=>r.s,              num:false},
+  genero:    {get:r=>r.g,              num:false},
+  pais:      {get:r=>r.p,              num:false},
+  idioma:    {get:r=>r.d,              num:false},
+  anio:      {get:r=>r.c,              num:true},
+  escritura: {get:r=>r.w,              num:true},
+  lectura:   {get:r=>r.y,              num:true},
+  valoracion:{get:r=>r.r,              num:true},
+  plan:      {get:r=>r.plan,           num:true},
+  estado:    {get:r=>(r.l===1||r.l===3)?1:(r.l===0?0:null), num:true}
+};
 function sortRecords(list){
-  const mode = qOrden.value;
-  if(mode === 'relevancia') return list;
-  const collator = new Intl.Collator('es', {sensitivity:'base'});
-  const [field, dir] = mode.split('-');
-  const sign = dir === 'desc' ? -1 : 1;
+  const field = qOrden.value;
+  if(field === 'relevancia') return list;
+  const def = SORT_FIELDS[field];
+  if(!def) return list;
+  const sign = qDir.value === 'asc' ? 1 : -1;
+  const collator = new Intl.Collator('es', {sensitivity:'base', numeric:true});
+  const val = r => {
+    let v = def.get(r);
+    if(v==null || v==='') return null;
+    if(def.num){ v = parseFloat(v); return isNaN(v) ? null : v; }
+    return String(v).trim() || null;
+  };
   const arr = list.slice();
   arr.sort((a,b) => {
-    let av, bv;
-    if(field === 'titulo'){ av = a.t||''; bv = b.t||''; return sign * collator.compare(av,bv); }
-    if(field === 'autor'){ av = a.a||''; bv = b.a||''; return sign * collator.compare(av,bv); }
-    if(field === 'editorial'){ av = a.e||''; bv = b.e||''; return sign * collator.compare(av,bv); }
-    if(field === 'anio'){ av = parseInt(a.c,10); bv = parseInt(b.c,10); av = isNaN(av)?-Infinity:av; bv = isNaN(bv)?-Infinity:bv; return sign * (av-bv); }
-    if(field === 'valoracion'){ av = a.r||0; bv = b.r||0; return sign * (av-bv); }
-    if(field === 'plan'){ av = planStars(a.plan); bv = planStars(b.plan); return sign * (av-bv); }
-    if(field === 'anadido'){ av = a.i||0; bv = b.i||0; return sign * (av-bv); }
-    return 0;
+    const av = val(a), bv = val(b);
+    // los vacíos van siempre al final, sea cual sea la dirección
+    if(av===null && bv===null) return 0;
+    if(av===null) return 1;
+    if(bv===null) return -1;
+    return sign * (def.num ? av-bv : collator.compare(av,bv));
   });
   return arr;
 }
@@ -1087,10 +1118,10 @@ function renderAll(){
 }
 
 [qTitulo, qAutor, qEditorial, qSerie, qPalabrasClave].forEach(el => el.addEventListener('input', () => { shown = PAGE; renderResults(); }));
-[qTema, qPais, qIdioma, qEstado, qPlan, qOrden].forEach(el => el.addEventListener('change', () => { shown = PAGE; renderResults(); }));
+[qTema, qPais, qIdioma, qEstado, qPlan, qOrden, qDir].forEach(el => el.addEventListener('change', () => { shown = PAGE; renderResults(); }));
 loadMoreBtn.addEventListener('click', () => { shown += PAGE; renderResults(); });
 document.getElementById('clearBtn').addEventListener('click', () => {
-  qTitulo.value=''; qAutor.value=''; qTema.value=''; qPais.value=''; qEditorial.value=''; qSerie.value=''; qIdioma.value=''; qPalabrasClave.value=''; qEstado.value=''; qPlan.value=''; qOrden.value='relevancia';
+  qTitulo.value=''; qAutor.value=''; qTema.value=''; qPais.value=''; qEditorial.value=''; qSerie.value=''; qIdioma.value=''; qPalabrasClave.value=''; qEstado.value=''; qPlan.value=''; qOrden.value='relevancia'; qDir.value='desc';
   shown = PAGE; renderResults();
 });
 
